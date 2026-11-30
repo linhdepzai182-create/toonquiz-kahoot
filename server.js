@@ -674,8 +674,9 @@ wss.on('connection', (ws) => {
         optionCounts: room.optionCounts
       });
 
-      // Nếu tất cả người đang kết nối đã trả lời -> tự động mở đáp án sớm
-      if (activePlayers > 0 && answeredCount >= activePlayers) {
+      // Chỉ tự động mở đáp án sớm khi chọn chế độ "instant" (không phải "đợi đồng hồ về 0s")
+      const earlyPickMode = room.settings?.earlyPickMode || 'instant';
+      if (earlyPickMode !== 'wait' && activePlayers > 0 && answeredCount >= activePlayers) {
         clearRoomTimer(room);
         room.timer = setTimeout(() => {
           revealQuestion(room);
