@@ -397,7 +397,7 @@
       const wrap = document.getElementById('avatar-picker');
       wrap.innerHTML = AVATARS.map(av => `
         <button type="button" onclick="pickAvatar('${av}')" data-av="${av}"
-          class="av-btn border-2 border-slate-800 rounded-xl py-2 text-2xl bg-slate-50 hover:bg-amber-100 transition ${av === selectedAvatar ? 'ring-3 ring-indigo-500 bg-amber-200' : ''}">
+          class="av-btn border-2 rounded-xl py-2 text-2xl transition ${av === selectedAvatar ? 'bg-emerald-200 border-emerald-600 ring-4 ring-emerald-300 scale-105 shadow-[0_3px_0_#059669]' : 'bg-slate-50 border-slate-800 hover:bg-emerald-50'}">
           ${av}
         </button>
       `).join('');
@@ -408,9 +408,15 @@
       selectedAvatar = av;
       document.querySelectorAll('.av-btn').forEach(btn => {
         const active = btn.dataset.av === av;
-        btn.classList.toggle('ring-3', active);
-        btn.classList.toggle('ring-indigo-500', active);
-        btn.classList.toggle('bg-amber-200', active);
+        btn.classList.toggle('bg-emerald-200', active);
+        btn.classList.toggle('border-emerald-600', active);
+        btn.classList.toggle('ring-4', active);
+        btn.classList.toggle('ring-emerald-300', active);
+        btn.classList.toggle('scale-105', active);
+        btn.classList.toggle('shadow-[0_3px_0_#059669]', active);
+        btn.classList.toggle('bg-slate-50', !active);
+        btn.classList.toggle('border-slate-800', !active);
+        btn.classList.toggle('hover:bg-emerald-50', !active);
       });
     }
 
