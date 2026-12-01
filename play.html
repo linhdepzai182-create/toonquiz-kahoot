@@ -250,6 +250,9 @@
     let playerId = sessionStorage.getItem('toonquiz_player_id') || null;
     let currentPin = null;
     let timerInterval = null;
+    let lastJoinInfo = null;
+    let isGameFinished = false;
+    let reconnectTimer = null;
     let soundEnabled = true;
     let bgmEnabled = true;
     let audioCtx = null;
@@ -468,6 +471,58 @@
       }, 100);
     }
 
+    function connectPlayerSocket() {
+      if (!lastJoinInfo) return;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}`);
+
+      ws.onopen = () => {
+        const banner = document.getElementById('q-locked-banner');
+        if (banner && banner.dataset.reconnect === '1') {
+          banner.classList.add('hidden');
+          banner.dataset.reconnect = '';
+        }
+        ws.send(JSON.stringify({
+          type: 'player:join',
+          pin: lastJoinInfo.pin,
+          name: lastJoinInfo.name,
+          avatar: lastJoinInfo.avatar,
+          playerId
+        }));
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        handleMessage(msg);
+      };
+
+      ws.onerror = () => {
+        if (!currentPin) {
+          showJoinError('Không thể kết nối tới máy chủ!');
+        }
+      };
+
+      ws.onclose = () => {
+        if (currentPin && !isGameFinished && lastJoinInfo) {
+          const banner = document.getElementById('q-locked-banner');
+          if (banner) {
+            banner.textContent = '⚠️ Mạng chập chờn, đang tự kết nối lại...';
+            banner.dataset.reconnect = '1';
+            banner.classList.remove('hidden');
+          }
+          reconnectTimer = setTimeout(connectPlayerSocket, 1200);
+        }
+      };
+    }
+
     function submitJoin(e) {
       e.preventDefault();
       initAudio();
@@ -479,35 +534,26 @@
 
       if (!pin || !name) return;
 
-      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${proto}//${location.host}`);
-
-      ws.onopen = () => {
-        ws.send(JSON.stringify({
-          type: 'player:join',
-          pin,
-          name,
-          avatar: selectedAvatar,
-          playerId
-        }));
-      };
-
-      ws.onmessage = (event) => {
-        const msg = JSON.parse(event.data);
-        handleMessage(msg);
-      };
-
-      ws.onerror = () => {
-        showJoinError('Không thể kết nối tới máy chủ!');
-      };
-
-      ws.onclose = () => {
-        // Nếu đang chơi dở bị rớt mạng có thể báo nhẹ
-      };
+      isGameFinished = false;
+      lastJoinInfo = { pin, name, avatar: selectedAvatar };
+      if (ws) {
+        try { ws.close(); } catch {}
+        ws = null;
+      }
+      connectPlayerSocket();
     }
 
     function sendAnswer(idx) {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        const banner = document.getElementById('q-locked-banner');
+        if (banner) {
+          banner.textContent = '⚠️ Đang kết nối lại mạng, vui lòng bấm lại đáp án sau 1 giây!';
+          banner.dataset.reconnect = '1';
+          banner.classList.remove('hidden');
+        }
+        connectPlayerSocket();
+        return;
+      }
       playSound('click');
       ws.send(JSON.stringify({
         type: 'player:answer',
@@ -543,7 +589,7 @@
         document.getElementById('lobby-avatar').textContent = msg.avatar;
         document.getElementById('lobby-name').textContent = msg.name;
 
-        if (msg.phase === 'lobby') {
+        if (msg.phase === 'lobby' || msg.phase === 'explanation') {
           showStep('lobby');
         }
         return;
@@ -588,7 +634,10 @@
       }
 
       if (msg.type === 'player:answer_locked') {
-        document.getElementById('q-locked-banner').classList.remove('hidden');
+        const banner = document.getElementById('q-locked-banner');
+        banner.textContent = '🔒 Đã khóa đáp án! Chờ hết giờ...';
+        banner.dataset.reconnect = '';
+        banner.classList.remove('hidden');
         for (let i = 0; i < 4; i++) {
           const btn = document.getElementById(`p-opt-${i}`);
           if (!btn) continue;
@@ -660,6 +709,7 @@
       }
 
       if (msg.type === 'game:finished') {
+        isGameFinished = true;
         stopTimer();
         showStep('finished');
         playSound('correct');
@@ -684,6 +734,14 @@
         location.href = '/play';
       }
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && currentPin && !isGameFinished && lastJoinInfo) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          connectPlayerSocket();
+        }
+      }
+    });
 
     window.addEventListener('DOMContentLoaded', () => {
       initAvatarPicker();
