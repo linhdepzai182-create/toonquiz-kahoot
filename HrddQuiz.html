@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HRDDQuiz - Đố Vui Hình Ảnh Hoạt Hình</title>
+  <title>SteveQuiz - Đố Vui Hình Ảnh Hoạt Hình</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Fonts hỗ trợ tiếng Việt mượt mà: Nunito & Baloo 2 -->
@@ -219,7 +219,7 @@
       </div>
       <div class="text-left">
         <span class="font-toon text-2xl sm:text-3xl font-extrabold text-slate-800 tracking-tight block leading-none">
-          Toon<span class="text-orange-500">Quiz</span>
+          Steve<span class="text-orange-500">Quiz</span>
         </span>
         <span class="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Đố vui hình ảnh tự động</span>
       </div>
@@ -2408,7 +2408,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ToonQuiz_BoCauHoi_${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `SteveQuiz_BoCauHoi_${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
       showToast('Đã xuất file JSON thành công!', 'success');
@@ -2445,7 +2445,7 @@
             renderEditorList();
             showToast(`Đã nạp thành công ${questions.length} câu hỏi!`, 'success');
           } else {
-            showToast('File JSON không đúng định dạng bộ câu hỏi ToonQuiz.', 'error');
+            showToast('File JSON không đúng định dạng bộ câu hỏi SteveQuiz.', 'error');
           }
         } catch (err) {
           showToast('Lỗi đọc file JSON! Vui lòng kiểm tra lại file.', 'error');

@@ -719,7 +719,7 @@ wss.on('close', () => {
 
 server.listen(PORT, '0.0.0.0', () => {
   const lanIps = getLanAddresses();
-  console.log(`\n🎨 ToonQuiz Kahoot Server đang chạy!`);
+  console.log(`\n🎨 SteveQuiz Kahoot Server đang chạy!`);
   console.log(`   - Host (trên máy này): http://localhost:${PORT}`);
   if (lanIps.length > 0) {
     console.log(`   - Điện thoại cùng Wi-Fi: http://${lanIps[0].address}:${PORT}/play`);
