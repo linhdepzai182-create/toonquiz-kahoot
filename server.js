@@ -249,7 +249,9 @@ function generateId(prefix = 'p') {
 
 function safeSend(ws, payload) {
   if (ws && ws.readyState === 1) {
-    ws.send(JSON.stringify(payload));
+    try {
+      ws.send(JSON.stringify(payload));
+    } catch {}
   }
 }
 
@@ -446,6 +448,11 @@ wss.on('connection', (ws) => {
 
     const { type } = msg;
 
+    if (type === 'ping') {
+      safeSend(ws, { type: 'pong' });
+      return;
+    }
+
     // 1. HOST TẠO PHÒNG
     if (type === 'host:create_room') {
       const questions = Array.isArray(msg.questions) ? msg.questions : [];
@@ -462,9 +469,12 @@ wss.on('connection', (ws) => {
       }
 
       const pin = generatePin();
+      const hostToken = generateId('h');
       const room = {
         pin,
+        hostToken,
         hostWs: ws,
+        hostGraceTimer: null,
         questions,
         settings: msg.settings || { defaultAnswerTime: 15, explanationTime: 6 },
         players: new Map(),
@@ -481,8 +491,70 @@ wss.on('connection', (ws) => {
 
       safeSend(ws, {
         type: 'host:room_created',
-        pin
+        pin,
+        hostToken
       });
+      return;
+    }
+
+    // 1b. HOST KẾT NỐI LẠI KHI RỚT MẠNG TẠM THỜI
+    if (type === 'host:reconnect') {
+      const room = rooms.get(String(msg.pin || '').trim());
+      if (!room || !msg.hostToken || room.hostToken !== msg.hostToken) {
+        safeSend(ws, { type: 'error', message: 'Phiên Host đã hết hạn hoặc phòng đã đóng.' });
+        return;
+      }
+      if (room.hostGraceTimer) {
+        clearTimeout(room.hostGraceTimer);
+        room.hostGraceTimer = null;
+      }
+      room.hostWs = ws;
+      ws.meta = { role: 'host', pin: room.pin, playerId: null };
+      broadcastPlayersToHost(room);
+
+      if (room.phase === 'question') {
+        const q = room.questions[room.currentIndex];
+        const remainingSec = Math.max(1, Math.ceil((room.questionStartTime + room.questionDurationMs - Date.now()) / 1000));
+        let answeredCount = 0;
+        for (const p of room.players.values()) {
+          if (p.answeredIndex !== null) answeredCount += 1;
+        }
+        safeSend(ws, {
+          type: 'game:question',
+          index: room.currentIndex,
+          total: room.questions.length,
+          question: q.question,
+          sampleImg: q.sampleImg,
+          options: q.options,
+          durationSec: remainingSec,
+          totalPlayers: room.players.size
+        });
+        safeSend(ws, {
+          type: 'host:answer_progress',
+          answeredCount,
+          totalPlayers: room.players.size,
+          optionCounts: room.optionCounts
+        });
+      } else if (room.phase === 'explanation') {
+        const q = room.questions[room.currentIndex];
+        safeSend(ws, {
+          type: 'game:reveal',
+          index: room.currentIndex,
+          total: room.questions.length,
+          correctIndex: q.correctIndex,
+          explainImg: q.explainImg || q.sampleImg,
+          sampleImg: q.sampleImg,
+          options: q.options,
+          optionCounts: room.optionCounts,
+          leaderboard: getLeaderboard(room),
+          explanationTime: Math.max(1, Number(room.settings.explanationTime || 6))
+        });
+      } else if (room.phase === 'finished') {
+        safeSend(ws, {
+          type: 'game:finished',
+          leaderboard: getLeaderboard(room)
+        });
+      }
       return;
     }
 
@@ -519,6 +591,10 @@ wss.on('connection', (ws) => {
       const room = rooms.get(msg.pin);
       if (!room || room.hostWs !== ws) return;
       clearRoomTimer(room);
+      if (room.hostGraceTimer) {
+        clearTimeout(room.hostGraceTimer);
+        room.hostGraceTimer = null;
+      }
       for (const p of room.players.values()) {
         safeSend(p.ws, { type: 'room:closed', message: 'Host đã đóng phòng chơi.' });
       }
@@ -691,11 +767,17 @@ wss.on('connection', (ws) => {
     const room = rooms.get(pin);
 
     if (role === 'host' && room.hostWs === ws) {
-      clearRoomTimer(room);
-      for (const p of room.players.values()) {
-        safeSend(p.ws, { type: 'room:closed', message: 'Host đã ngắt kết nối.' });
+      // Cho phép Host 60s để tự kết nối lại nếu mạng chập chờn, không hủy phòng ngay lập tức
+      if (!room.hostGraceTimer) {
+        room.hostGraceTimer = setTimeout(() => {
+          if (!rooms.has(pin)) return;
+          clearRoomTimer(room);
+          for (const p of room.players.values()) {
+            safeSend(p.ws, { type: 'room:closed', message: 'Host đã ngắt kết nối.' });
+          }
+          rooms.delete(pin);
+        }, 60000);
       }
-      rooms.delete(pin);
     } else if (role === 'player' && playerId && room.players.has(playerId)) {
       const player = room.players.get(playerId);
       player.connected = false;

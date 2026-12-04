@@ -2594,7 +2594,10 @@
     // ==================== 8. CHẾ ĐỘ KAHOOT MULTIPLAYER (HOST + QR + XẾP HẠNG) ====================
     let hostWs = null;
     let hostPin = null;
+    let hostToken = null;
     let hostTimerInterval = null;
+    let hostReconnectTimer = null;
+    let hostPingInterval = null;
     let hostServerInfo = null;
     let hostPlayersCount = 0;
 
@@ -2615,6 +2618,12 @@
         const ws = new WebSocket(`${proto}//${location.host}`);
         ws.onopen = () => {
           hostWs = ws;
+          if (hostPingInterval) clearInterval(hostPingInterval);
+          hostPingInterval = setInterval(() => {
+            if (hostWs && hostWs.readyState === WebSocket.OPEN) {
+              hostWs.send(JSON.stringify({ type: 'ping' }));
+            }
+          }, 15000);
           resolve(ws);
         };
         ws.onerror = () => reject(new Error('Không thể kết nối WebSocket server'));
@@ -2626,9 +2635,36 @@
         };
         ws.onclose = () => {
           if (hostWs === ws) hostWs = null;
+          if (hostPingInterval) {
+            clearInterval(hostPingInterval);
+            hostPingInterval = null;
+          }
+          if (hostPin && hostToken) {
+            showToast('Mạng chập chờn, đang tự kết nối lại phòng...', 'info');
+            if (hostReconnectTimer) clearTimeout(hostReconnectTimer);
+            hostReconnectTimer = setTimeout(async () => {
+              if (!hostPin || !hostToken) return;
+              try {
+                const newWs = await connectHostSocket();
+                newWs.send(JSON.stringify({
+                  type: 'host:reconnect',
+                  pin: hostPin,
+                  hostToken
+                }));
+              } catch { }
+            }, 1200);
+          }
         };
       });
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && hostPin && hostToken && (!hostWs || hostWs.readyState !== WebSocket.OPEN)) {
+        connectHostSocket().then(newWs => {
+          newWs.send(JSON.stringify({ type: 'host:reconnect', pin: hostPin, hostToken }));
+        }).catch(() => {});
+      }
+    });
 
     async function openHostLobby() {
       if (location.protocol === 'file:') {
@@ -2732,10 +2768,16 @@
 
     function closeHostRoom() {
       stopHostTimer();
-      if (hostWs && hostPin) {
-        hostWs.send(JSON.stringify({ type: 'host:close_room', pin: hostPin }));
+      if (hostReconnectTimer) {
+        clearTimeout(hostReconnectTimer);
+        hostReconnectTimer = null;
       }
+      const closingPin = hostPin;
       hostPin = null;
+      hostToken = null;
+      if (hostWs && closingPin) {
+        hostWs.send(JSON.stringify({ type: 'host:close_room', pin: closingPin }));
+      }
       navigateTo('home');
     }
 
@@ -2780,6 +2822,7 @@
 
       if (msg.type === 'host:room_created') {
         hostPin = msg.pin;
+        hostToken = msg.hostToken || null;
         document.getElementById('host-pin-display').textContent = hostPin;
         document.getElementById('host-lobby-qcount').textContent = questions.length;
 
