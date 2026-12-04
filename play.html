@@ -253,6 +253,7 @@
     let lastJoinInfo = null;
     let isGameFinished = false;
     let reconnectTimer = null;
+    let playerPingInterval = null;
     let soundEnabled = true;
     let bgmEnabled = true;
     let audioCtx = null;
@@ -485,6 +486,12 @@
       ws = new WebSocket(`${proto}//${location.host}`);
 
       ws.onopen = () => {
+        if (playerPingInterval) clearInterval(playerPingInterval);
+        playerPingInterval = setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'ping' }));
+          }
+        }, 15000);
         const banner = document.getElementById('q-locked-banner');
         if (banner && banner.dataset.reconnect === '1') {
           banner.classList.add('hidden');
@@ -511,6 +518,10 @@
       };
 
       ws.onclose = () => {
+        if (playerPingInterval) {
+          clearInterval(playerPingInterval);
+          playerPingInterval = null;
+        }
         if (currentPin && !isGameFinished && lastJoinInfo) {
           const banner = document.getElementById('q-locked-banner');
           if (banner) {
